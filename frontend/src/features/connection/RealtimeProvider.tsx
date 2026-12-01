@@ -77,10 +77,11 @@ export function RealtimeProvider({
         return;
       }
 
-      if (!socketInstance.connected) {
-        connectionStore.setReconnecting();
-        socketInstance.connect();
+      if (socketInstance.connected) {
+        socketInstance.disconnect();
       }
+      connectionStore.setReconnecting();
+      socketInstance.connect();
 
       void flushOutbox(socketInstance, queryClient);
     };

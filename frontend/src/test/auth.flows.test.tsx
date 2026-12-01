@@ -413,4 +413,70 @@ describe("Phase 1 auth flows", () => {
     expect(router.state.location.pathname).toBe("/");
     expect(useAuthStore.getState().user?.isDemo).toBe(true);
   });
+
+  it("shows offline recovery screen on startup network failure and restores automatically when online", async () => {
+    let isOffline = true;
+
+    mswServer.use(
+      http.post("*/api/auth/refresh", () => {
+        if (isOffline) {
+          return HttpResponse.error();
+        }
+        return HttpResponse.json({
+          accessToken: TEST_ACCESS_TOKEN,
+          tokenType: "Bearer",
+          expiresIn: 900,
+        });
+      }),
+    );
+
+    const { router } = renderAppAt("/");
+
+    expect(
+      await screen.findByText(
+        "تعذر التحقق من الجلسة بسبب انقطاع الاتصال بالإنترنت",
+      ),
+    ).toBeInTheDocument();
+    expect(useAuthStore.getState().status).toBe("checking");
+    expect(router.state.location.pathname).toBe("/");
+
+    isOffline = false;
+    fireEvent(window, new Event("online"));
+
+    expect(await screen.findByText("اختر محادثة للبدء")).toBeInTheDocument();
+    expect(useAuthStore.getState().status).toBe("authenticated");
+    expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("allows manual retry or falling back to login from the offline bootstrap screen", async () => {
+    let isOffline = true;
+
+    mswServer.use(
+      http.post("*/api/auth/refresh", () => {
+        if (isOffline) {
+          return HttpResponse.error();
+        }
+        return HttpResponse.json({
+          accessToken: TEST_ACCESS_TOKEN,
+          tokenType: "Bearer",
+          expiresIn: 900,
+        });
+      }),
+    );
+
+    const { router } = renderAppAt("/");
+
+    const retryButton = await screen.findByRole("button", {
+      name: "إعادة المحاولة",
+    });
+
+    isOffline = false;
+    fireEvent.click(retryButton);
+
+    await waitFor(() => {
+      expect(useAuthStore.getState().status).toBe("authenticated");
+    });
+    expect(await screen.findByText("اختر محادثة للبدء")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
+  });
 });

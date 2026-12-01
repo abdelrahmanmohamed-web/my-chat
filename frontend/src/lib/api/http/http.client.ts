@@ -24,8 +24,36 @@ const SKIP_REFRESH_PATHS: ReadonlyArray<string> = [
   AUTH_ENDPOINTS.logout,
 ];
 
-let refreshInFlight: Promise<string | null> | null = null;
+export interface RefreshSessionResult {
+  token: string | null;
+  isTransientError: boolean;
+}
+
+let refreshInFlight: Promise<RefreshSessionResult> | null = null;
 const authFailureListeners = new Set<() => void>();
+
+/**
+ * Transient network/5xx/rate-limit errors must not wipe an active or restoring
+ * session; only definitive auth rejections (e.g. 401/403) should clear auth.
+ */
+export function isTransientAuthError(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return true;
+  }
+  const apiError = toApiError(error);
+  if (
+    apiError.isNetworkError ||
+    apiError.status === null ||
+    apiError.status === 0
+  ) {
+    return true;
+  }
+  return (
+    apiError.status >= 500 ||
+    apiError.status === 408 ||
+    apiError.status === 429
+  );
+}
 
 function notifyAuthFailure(): void {
   for (const listener of authFailureListeners) {
@@ -82,31 +110,43 @@ export function onAuthFailure(listener: () => void): () => void {
 }
 
 /**
- * Runs a single-flight access token refresh using the HttpOnly refresh cookie.
- * Concurrent callers share the active promise; failures clear auth state centrally.
+ * Runs a single-flight access token refresh using the HttpOnly refresh cookie
+ * and distinguishes transient network/5xx errors from definitive auth rejections.
  */
-export async function refreshSession(): Promise<string | null> {
+export async function refreshSessionDetailed(): Promise<RefreshSessionResult> {
   if (refreshInFlight) {
     return refreshInFlight;
   }
 
-  refreshInFlight = (async (): Promise<string | null> => {
+  refreshInFlight = (async (): Promise<RefreshSessionResult> => {
     try {
       const { data } = await refreshClient.post<RefreshSuccessResponse>(
         AUTH_ENDPOINTS.refresh,
       );
       useAuthStore.getState().setAccessToken(data.accessToken);
-      return data.accessToken;
-    } catch {
+      return { token: data.accessToken, isTransientError: false };
+    } catch (error) {
+      if (isTransientAuthError(error)) {
+        return { token: null, isTransientError: true };
+      }
       useAuthStore.getState().clearAuth();
       notifyAuthFailure();
-      return null;
+      return { token: null, isTransientError: false };
     } finally {
       refreshInFlight = null;
     }
   })();
 
   return refreshInFlight;
+}
+
+/**
+ * Runs a single-flight access token refresh using the HttpOnly refresh cookie.
+ * Concurrent callers share the active promise; auth rejections clear auth state centrally.
+ */
+export async function refreshSession(): Promise<string | null> {
+  const result = await refreshSessionDetailed();
+  return result.token;
 }
 
 httpClient.interceptors.request.use((config) => {

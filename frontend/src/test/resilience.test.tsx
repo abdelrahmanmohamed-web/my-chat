@@ -510,15 +510,15 @@ describe("Phase 4 resilience, fallback transport & outbox", () => {
       expect(fakeSocket.connectCalls).toBe(connectCallsBeforeOnline + 1);
     });
     expect(
-      await screen.findByText(
+      screen.queryByText(
+        "لا يوجد اتصال بالإنترنت. ستُحفظ الرسائل الجديدة وتُرسل تلقائياً عند عودة الشبكة.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
         "الاتصال المباشر غير متاح حالياً. يعمل التحديث التلقائي عبر (REST) في الخلفية.",
       ),
-    ).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "إعادة المحاولة الآن" }),
-    );
-    expect(fakeSocket.connectCalls).toBe(connectCallsBeforeOnline + 2);
+    ).not.toBeInTheDocument();
 
     const fetchesBeforeConnect = conversationsFetchCount;
     act(() => {
@@ -574,7 +574,46 @@ describe("Phase 4 resilience, fallback transport & outbox", () => {
     }
 
     expect(
-      await screen.findByRole("button", { name: "إعادة المحاولة الآن" }),
-    ).toBeInTheDocument();
+      screen.queryByText(
+        "الاتصال المباشر غير متاح حالياً. يعمل التحديث التلقائي عبر (REST) في الخلفية.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("cycles a stale connected socket on browser online so status transitions from reconnecting to connected", async () => {
+    const fakeSocket = createFakeRealtimeSocket();
+    registerBaseChatHandlers();
+
+    renderAppAt(`/conversations/${TEST_CONVERSATION_ID}`, {
+      socketInstance: fakeSocket,
+    });
+
+    await screen.findByText(/السلام عليكم/);
+    act(() => {
+      fakeSocket.simulateConnect("websocket");
+    });
+    expect(await screen.findByText("متصل مباشر")).toBeInTheDocument();
+
+    // Browser goes offline before Socket.io ping timeout marks socket.connected false.
+    act(() => {
+      fireEvent(window, new Event("offline"));
+    });
+    expect(await screen.findByText("غير متصل")).toBeInTheDocument();
+
+    const connectCallsBefore = fakeSocket.connectCalls;
+    const disconnectCallsBefore = fakeSocket.disconnectCalls;
+
+    act(() => {
+      fireEvent(window, new Event("online"));
+    });
+
+    expect(fakeSocket.disconnectCalls).toBe(disconnectCallsBefore + 1);
+    expect(fakeSocket.connectCalls).toBe(connectCallsBefore + 1);
+    expect(await screen.findByText("إعادة الاتصال...")).toBeInTheDocument();
+
+    act(() => {
+      fakeSocket.simulateConnect("websocket");
+    });
+    expect(await screen.findByText("متصل مباشر")).toBeInTheDocument();
   });
 });

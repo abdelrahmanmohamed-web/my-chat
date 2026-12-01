@@ -6,6 +6,7 @@ import {
   listSessions,
   loginUser,
   onAuthFailure,
+  refreshSessionDetailed,
 } from "@/lib/api";
 import { useAuthStore } from "@/stores";
 import {
@@ -141,6 +142,30 @@ describe("httpClient interceptors & single-flight refresh", () => {
       ).rejects.toMatchObject({ status: 401, code: "INVALID_CREDENTIALS" });
 
       expect(refreshCalls).toBe(0);
+      expect(authFailureSpy).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("does not clear auth or notify failure when refresh fails due to a network error", async () => {
+    const authFailureSpy = vi.fn();
+    const unsubscribe = onAuthFailure(authFailureSpy);
+
+    mswServer.use(
+      http.post("*/api/auth/refresh", () => HttpResponse.error()),
+    );
+
+    useAuthStore.getState().setSession({
+      accessToken: TEST_ACCESS_TOKEN,
+      user: TEST_USER,
+    });
+
+    try {
+      const result = await refreshSessionDetailed();
+      expect(result).toEqual({ token: null, isTransientError: true });
+      expect(useAuthStore.getState().status).toBe("authenticated");
+      expect(useAuthStore.getState().accessToken).toBe(TEST_ACCESS_TOKEN);
       expect(authFailureSpy).not.toHaveBeenCalled();
     } finally {
       unsubscribe();

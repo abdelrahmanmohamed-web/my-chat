@@ -10,9 +10,12 @@ export {
   ApiError,
   extractMaxSessionsError,
   httpClient,
+  isTransientAuthError,
   onAuthFailure,
   refreshSession,
+  refreshSessionDetailed,
   toApiError,
+  type RefreshSessionResult,
 } from "./http";
 export {
   changePassword,
