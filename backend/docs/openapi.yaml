@@ -1,4 +1,4 @@
-op enapi: 3.0.3
+openapi: 3.0.3
 info:
   title: MyChat Backend API
   version: 0.0.0
