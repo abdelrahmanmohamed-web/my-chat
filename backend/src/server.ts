@@ -15,6 +15,19 @@ import { startDemoCleanupScheduler } from "./modules/auth/demo/demo.service.ts";
 
 const logger = pino({
   level: env.logLevel,
+  ...(env.isProduction || env.nodeEnv === "test"
+    ? {}
+    : {
+        transport: {
+          target: "pino-pretty",
+          options: {
+            colorize: true,
+            translateTime: "SYS:HH:MM:ss",
+            ignore: "pid,hostname",
+            singleLine: true,
+          },
+        },
+      }),
   redact: {
     paths: [
       "req.headers.authorization",
